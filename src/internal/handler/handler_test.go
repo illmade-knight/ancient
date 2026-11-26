@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"fixtureapi/internal/handler"
+	mathsvc "fixtureapi/internal/math"
 )
 
 func TestNewRouter(t *testing.T) {
@@ -184,4 +185,43 @@ func TestRequireAuthMiddleware(t *testing.T) {
 			t.Fatalf("expected status %d, got %d", http.StatusUnauthorized, rec.Code)
 		}
 	})
+}
+
+type stubCalculator struct {
+	addResult      float64
+	multiplyResult float64
+}
+
+func (s *stubCalculator) Add(_, _ float64) float64 {
+	return s.addResult
+}
+
+func (s *stubCalculator) Multiply(_, _ float64) float64 {
+	return s.multiplyResult
+}
+
+func TestNewRouterWithDeps_CustomCalculator(t *testing.T) {
+	var _ mathsvc.Calculator = (*stubCalculator)(nil)
+
+	router := handler.NewRouterWithDeps(handler.RouterDeps{
+		System:        handler.NewSystemHandler(),
+		Math:          handler.NewMathHandler(&stubCalculator{addResult: 42, multiplyResult: 84}),
+		AuthValidator: handler.DefaultTokenValidator,
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/math/add?a=1&b=2", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status %d, got %d", http.StatusOK, rec.Code)
+	}
+
+	var resp handler.MathResponse
+	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if resp.Result != 42 {
+		t.Fatalf("expected injected result 42, got %v", resp.Result)
+	}
 }
